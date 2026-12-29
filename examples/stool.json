@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "name": "Stool",
+  "materials": {
+    "Wood": {"color":"#df8b4b","metallic":0.04,"roughness":0.63,"wear":0.22},
+    "Steel": {"color":"#283640","metallic":0.54,"roughness":0.32,"wear":0.21}
+  },
+  "parts": [
+    {"name":"Seat","shape":"cylinder","material":"Wood","position":[0,1.06,0],"size":[1.09,0.161,1.09],"bevel":0.053},
+    {"name":"Crossbar","shape":"torus","material":"Steel","position":[0,0.39,0],"size":[0.852,0.053,0.852]},
+    {"name":"Leg 0","shape":"cylinder","material":"Steel","position":[0.2843,0.519,0.2843],"size":[0.082,1.031,0.082],"bevel":0.018,"segments":16},
+    {"name":"Leg 1","shape":"cylinder","material":"Steel","position":[-0.2843,0.519,0.2843],"size":[0.082,1.031,0.082],"bevel":0.018,"segments":16},
+    {"name":"Leg 2","shape":"cylinder","material":"Steel","position":[-0.2843,0.519,-0.2843],"size":[0.082,1.031,0.082],"bevel":0.018,"segments":16},
+    {"name":"Leg 3","shape":"cylinder","material":"Steel","position":[0.2843,0.519,-0.2843],"size":[0.082,1.031,0.082],"bevel":0.018,"segments":16}
+  ]
+}

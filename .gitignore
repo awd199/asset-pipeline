@@ -1,0 +1,17 @@
+/bin/
+/build/
+/dist/
+/out/
+/node_modules/
+*.exe
+*.dll
+*.log
+*.zip
+*.glb
+*.mesh
+.env
+.env.*
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
