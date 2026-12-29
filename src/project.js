@@ -11,15 +11,17 @@ function fits(text) {
 function sortMesh(mesh) {
   const { positions: p, indices: idx } = mesh;
   const order = Array.from({ length: p.length / 3 }, (_, i) => i);
-  order.sort(
-    (a, b) => p[3 * a] - p[3 * b] || p[3 * a + 1] - p[3 * b + 1] || p[3 * a + 2] - p[3 * b + 2]
-  );
+  const compare = (a, b) =>
+    p[3 * a] - p[3 * b] || p[3 * a + 1] - p[3 * b + 1] || p[3 * a + 2] - p[3 * b + 2];
+  order.sort(compare);
   const map = new Uint32Array(order.length);
+  const rank = new Uint32Array(order.length);
   const positions = [];
   for (let i = 0; i < order.length; i++) {
     const j = order[i];
     map[j] = i;
     positions.push(p[3 * j] || 0, p[3 * j + 1] || 0, p[3 * j + 2] || 0);
+    rank[i] = i && compare(j, order[i - 1]) === 0 ? rank[i - 1] : i;
   }
   const triangles = [];
   for (let i = 0; i < idx.length; i += 3) {
@@ -29,8 +31,21 @@ function sortMesh(mesh) {
     const min = Math.min(a, b, c);
     triangles.push(min === a ? [a, b, c] : min === b ? [b, c, a] : [c, a, b]);
   }
-  triangles.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-  return { ...mesh, positions, indices: triangles.flat() };
+  // Sort by coordinates first. Within a group of coincident vertices,
+  // number IDs by first use without welding disconnected surfaces.
+  triangles.sort((a, b) =>
+    rank[a[0]] - rank[b[0]] || rank[a[1]] - rank[b[1]] || rank[a[2]] - rank[b[2]]
+  );
+  const next = rank.slice();
+  const ids = new Int32Array(order.length).fill(-1);
+  const indices = [];
+  for (const face of triangles) {
+    for (const id of face) {
+      if (ids[id] === -1) ids[id] = next[rank[id]]++;
+      indices.push(ids[id]);
+    }
+  }
+  return { ...mesh, positions, indices };
 }
 
 function nameFromFile(file) {
@@ -58,10 +73,10 @@ function fromOFF(text, name = 'Imported model') {
 function checkKeys(text) {
   const frames = [];
   for (let i = 0; i < text.length; i++) {
-    if (text[i] === '{') {
-      if (frames.length > 20) throw Error('Project nesting exceeds 20 levels.');
-      frames.push(new Set());
-    } else if (text[i] === '}') frames.pop();
+    if (text[i] === '{' || text[i] === '[') {
+      if (frames.length >= 20) throw Error('Project nesting exceeds 20 levels.');
+      frames.push(text[i] === '{' ? new Set() : null);
+    } else if (text[i] === '}' || text[i] === ']') frames.pop();
     else if (text[i] === '"') {
       const start = i;
       for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
@@ -70,6 +85,7 @@ function checkKeys(text) {
       if (text[j] !== ':') continue;
       const key = JSON.parse(text.slice(start, i + 1));
       const frame = frames.at(-1);
+      if (!frame) continue; // JSON.parse reports misplaced keys.
       if (frame.has(key))
         throw Error('Duplicate JSON key "' + key.slice(0, 80) + '" at position ' + (start + 1) + '.');
       frame.add(key);
@@ -80,9 +96,8 @@ function checkKeys(text) {
 function read(text) {
   if (typeof text !== 'string' || !fits(text)) throw Error('Projects must not exceed 16 MiB.');
   text = text.replace(/^\uFEFF/, '');
-  const data = JSON.parse(text);
   checkKeys(text);
-  return data;
+  return JSON.parse(text);
 }
 
 function serialize(scene) {

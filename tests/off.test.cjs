@@ -21,6 +21,16 @@ test('OFF imports are stable across reordering and preserve winding', () => {
   assert.notDeepEqual(fromOFF(src), fromOFF(src.replace('3 0 1 2', '3 0 2 1')));
 });
 
+test('renumbered coincident vertices keep their separate connections', () => {
+  const header = 'OFF 5 2 0\n0 0 0\n0 0 0\n1 0 0\n1 1 0\n1 0 1\n';
+  const a = fromOFF(header + '3 0 2 3\n3 1 4 2\n');
+  const b = fromOFF(header + '3 2 1 3\n3 2 0 4\n');
+  const swapped = fromOFF(header + '3 0 4 2\n3 1 2 3\n');
+  assert.deepEqual(a, swapped);
+  assert.equal(new Set(a.parts[0].indices).size, 5);
+  assert.notDeepEqual(a, b);
+});
+
 test('OFF coordinates convert from Z up to Y up', () => {
   const part = OFF.read(src);
   assert.deepEqual(part, {

@@ -98,17 +98,17 @@ Vec3 background(const Scene& scene, const Camera& camera, Vec3 direction, unsign
         if (std::abs(point.x) < 1.55f && std::abs(point.z) < 1.55f) {
             for (int i = 0; i < 4; ++i) {
                 Vec3 ray = sampleDirection(normalize({-0.32f, 1, 0.29f}), 0.60f, seed + i * 17);
-                if (scene.ray<true>(point, ray, 1.8f).triangle >= 0) color *= 0.916f;
+                if (scene.ray<Ray::Occlusion>(point, ray, 1.8f).triangle >= 0) color *= 0.916f;
             }
             Vec3 contactRay = sampleDirection({0, 1, 0}, 1.6f, seed + 91);
-            if (scene.ray<true>(point, contactRay, 0.085f).triangle >= 0) color *= 0.64f;
+            if (scene.ray<Ray::Occlusion>(point, contactRay, 0.085f).triangle >= 0) color *= 0.64f;
         }
     }
     return splat(color);
 }
 
 Vec3 trace(const Scene& scene, const Camera& camera, Vec3 direction, unsigned seed, float gradient) {
-    Hit hit = scene.ray(camera.position, direction);
+    Hit hit = scene.ray<Ray::Camera>(camera.position, direction);
     if (hit.triangle < 0) return background(scene, camera, direction, seed, gradient);
 
     const Triangle& triangle = scene.triangles[hit.triangle];
@@ -126,13 +126,13 @@ Vec3 trace(const Scene& scene, const Camera& camera, Vec3 direction, unsigned se
         float cosine = dot(normal, light.direction);
         if (cosine <= 0) continue;
         Vec3 ray = sampleDirection(light.direction, light.spread, seed + 31 * i);
-        float shadow = scene.ray<true>(origin, ray, 1.8f).triangle >= 0 ? 0.16f : 1.0f;
+        float shadow = scene.ray<Ray::Occlusion>(origin, ray, 1.8f).triangle >= 0 ? 0.16f : 1.0f;
         diffuse = diffuse + light.color * (cosine * light.intensity * shadow);
     }
     Vec3 f0 = mix(splat(0.04f), base, metallic);
     Vec3 fresnel = mix(f0, splat(1), std::pow(1 - saturate(dot(normal, -direction)), 5.0f));
     Vec3 reflected = direction - normal * (2 * dot(direction, normal));
-    float visibility = scene.ray<true>(origin, reflected, 0.75f).triangle >= 0 ? 0.29f : 1.0f;
+    float visibility = scene.ray<Ray::Occlusion>(origin, reflected, 0.75f).triangle >= 0 ? 0.29f : 1.0f;
     Vec3 specular = reflection(reflected, roughness) * fresnel * (visibility * (1 - 0.32f * roughness));
     return base * diffuse * (1 - 0.82f * metallic) + specular;
 }
@@ -144,11 +144,12 @@ Byte encodeChannel(float value) {
     return Byte(255 * saturate(srgb) + 0.5f);
 }
 
-int parseSize(std::wstring_view text) {
+template<class Char>
+int parseSize(const Char* text) {
     int size = 0;
-    for (wchar_t c : text) {
-        if (c < L'0' || c > L'9' || size > 2048) throw std::runtime_error("Invalid resolution");
-        size = size * 10 + (c - L'0');
+    for (Char c : std::basic_string_view<Char>(text)) {
+        if (c < '0' || c > '9' || size > 2048) throw std::runtime_error("Invalid resolution");
+        size = size * 10 + (c - '0');
     }
     if (size < 128 || size > 2048)
         throw std::runtime_error("Resolution must be between 128 and 2048 pixels");
@@ -158,7 +159,9 @@ int parseSize(std::wstring_view text) {
 void render(const Scene& scene, const fs::path& output, int side) {
     Camera camera(scene.dimensions);
     std::vector<Byte> pixels(side * side * 3);
+    #ifdef _OPENMP
     #pragma omp parallel for schedule(dynamic, 3)
+    #endif
     for (int y = 0; y < side; ++y) {
         for (int x = 0; x < side; ++x) {
             Vec3 color{};
@@ -178,9 +181,14 @@ void render(const Scene& scene, const fs::path& output, int side) {
 
 } // namespace preview
 
-int wmain(int argc, wchar_t** argv) try {
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv)
+#else
+int main(int argc, char** argv)
+#endif
+try {
     namespace fs = std::filesystem;
-    if (argc != 4) throw std::runtime_error("Usage: preview.exe <input.mesh> <output.png> <size>");
+    if (argc != 4) throw std::runtime_error("Usage: preview <input.mesh> <output.png> <size>");
     int side = preview::parseSize(argv[3]);
     fs::path input(argv[1]), output(argv[2]);
     if (!fs::is_regular_file(input)) throw std::runtime_error("Invalid input file");

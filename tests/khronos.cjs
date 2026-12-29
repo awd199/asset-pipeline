@@ -24,7 +24,9 @@ async function validate(name, data) {
 async function main() {
   console.log('glTF Validator', version());
   for (const scene of fixtures()) {
-    for (const n of [0, 1]) await validate(scene.name + ' LOD' + n, exportGLB(generate(scene, n)));
+    const full = generate(scene);
+    await validate(scene.name + ' LOD0', exportGLB(full));
+    if (full.hasLod) await validate(scene.name + ' LOD1', exportGLB(generate(scene, 1), 1));
   }
   for (const f of process.argv.slice(2)) await validate(f, fs.readFileSync(f));
 }

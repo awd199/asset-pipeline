@@ -27,6 +27,24 @@ test('the input size limit counts UTF-8 bytes', () => {
   assert.throws(() => read('"' + '€'.repeat(5600000) + '"'), /16 MiB/);
 });
 
+test('project nesting counts both arrays and objects up to 20 levels', () => {
+  const nested = (n) => '{"items":['.repeat(n) + '"[{}]"' + ']}'.repeat(n);
+  assert.doesNotThrow(() => read(nested(10)));
+  assert.throws(() => read('[' + nested(10) + ']'), /20 levels/);
+  assert.throws(() => read('{"x":'.repeat(21) + '0' + '}'.repeat(21)), /20 levels/);
+});
+
+test('a precision failure reports the level and part and leaves no partial files', t => {
+  const root = tempDirectory(t);
+  const src = path.join(root, 'fine.json');
+  fs.writeFileSync(src, JSON.stringify({
+    version: 1, name: 'Test', materials: { M: { color: '#123456' } },
+    parts: [{ name: 'Trim', material: 'M', shape: 'box', size: [1, 1, 1], bevel: 1e-6, segments: 32 }],
+  }));
+  assert.throws(() => run([src, path.join(root, 'out')]), /LOD 0.*Trim.*triangle \d+.*float32/);
+  assert.deepEqual(fs.readdirSync(root), ['fine.json']);
+});
+
 for (const scene of fixtures()) {
   test(`round trip and overwrite protection for ${scene.name}`, t => {
     const root = tempDirectory(t);

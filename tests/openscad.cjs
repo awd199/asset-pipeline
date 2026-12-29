@@ -8,6 +8,7 @@ const { compileSCAD } = require('../src/openscad.js');
 const Project = require('../src/project.js');
 const Geometry = require('../src/geometry.js');
 const GLB = require('../src/glb.js');
+const readGLB = require('./read-glb.cjs');
 
 function checkSolid(off, vertices, triangles, dimensions) {
   const project = Project.fromOFF(off);
@@ -27,32 +28,22 @@ function checkSolid(off, vertices, triangles, dimensions) {
     dimensions.map((x) => x / 2)
   );
 
-  const bytes = Buffer.from(GLB.exportGLB(model));
-  assert.equal(bytes.toString('ascii', 0, 4), 'glTF');
-  const end = 20 + bytes.readUInt32LE(12);
-  const doc = JSON.parse(bytes.toString('utf8', 20, end));
-  assert.equal(bytes.toString('ascii', end + 4, end + 8), 'BIN\0');
+  const { doc, accessorData } = readGLB(GLB.exportGLB(model));
   const node = doc.nodes[doc.scenes[doc.scene].nodes[0]];
   const prim = doc.meshes[node.mesh].primitives[0];
   assert.equal(prim.mode, 4);
-  function readAccessor(id, type) {
+  const index = doc.accessors[prim.indices];
+  assert.equal(index.type, 'SCALAR');
+  assert([5123, 5125].includes(index.componentType));
+  const indices = accessorData[prim.indices];
+  function vectors(id) {
     const a = doc.accessors[id];
-    const view = doc.bufferViews[a.bufferView];
-    const start = end + 8 + view.byteOffset + (a.byteOffset || 0);
-    assert.equal(a.type, type);
-    if (type === 'VEC3') {
-      assert.equal(a.componentType, 5126);
-      return Array.from({ length: a.count }, (_, i) =>
-        [0, 1, 2].map((k) => bytes.readFloatLE(start + 12 * i + 4 * k))
-      );
-    }
-    assert([5123, 5125].includes(a.componentType));
-    const size = a.componentType === 5123 ? 2 : 4;
-    return Array.from({ length: a.count }, (_, i) => bytes.readUIntLE(start + i * size, size));
+    assert.equal(a.type, 'VEC3');
+    assert.equal(a.componentType, 5126);
+    return Array.from({ length: a.count }, (_, i) => accessorData[id].slice(3 * i, 3 * i + 3));
   }
-  const indices = readAccessor(prim.indices, 'SCALAR');
-  const pos = readAccessor(prim.attributes.POSITION, 'VEC3');
-  const normals = readAccessor(prim.attributes.NORMAL, 'VEC3');
+  const pos = vectors(prim.attributes.POSITION);
+  const normals = vectors(prim.attributes.NORMAL);
   assert.equal(indices.length, triangles * 3);
   assert.equal(normals.length, pos.length);
   assert.deepEqual(indices, model.parts[0].indices);

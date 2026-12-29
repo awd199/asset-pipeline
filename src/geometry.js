@@ -76,16 +76,16 @@ function readMaterials(input) {
   return materials;
 }
 
-function normalAt(positions, indices, i) {
+function faceNormal(at, indices, i) {
   const a = 3 * indices[i],
     b = 3 * indices[i + 1],
     c = 3 * indices[i + 2];
-  const ux = positions[b] - positions[a],
-    uy = positions[b + 1] - positions[a + 1],
-    uz = positions[b + 2] - positions[a + 2];
-  const vx = positions[c] - positions[a],
-    vy = positions[c + 1] - positions[a + 1],
-    vz = positions[c + 2] - positions[a + 2];
+  const ux = at(b) - at(a),
+    uy = at(b + 1) - at(a + 1),
+    uz = at(b + 2) - at(a + 2);
+  const vx = at(c) - at(a),
+    vy = at(c + 1) - at(a + 1),
+    vz = at(c + 2) - at(a + 2);
   return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
 }
 
@@ -103,11 +103,12 @@ function validateMesh({ positions, indices }, path) {
   }
   for (let i = 0; i < positions.length; i++)
     number(positions[i], path + '.positions[' + i + ']', -MAX_COORDINATE, MAX_COORDINATE);
+  const at = i => positions[i];
   for (let i = 0; i < indices.length; i++) {
     if (!Number.isInteger(indices[i]) || indices[i] < 0 || indices[i] >= positions.length / 3) {
       fail(path + '.indices[' + i + ']', 'invalid vertex index');
     }
-    if (i % 3 === 2 && !Math.hypot(...normalAt(positions, indices, i - 2))) {
+    if (i % 3 === 2 && !Math.hypot(...faceNormal(at, indices, i - 2))) {
       fail(path + '.indices[' + (i - 2) + ']', 'degenerate face');
     }
   }
@@ -224,8 +225,9 @@ function build(p, bounds) {
     return index;
   }
   if (p.shape === 'mesh') {
+    const at = i => p.positions[i];
     for (let i = 0; i < p.indices.length; i += 3) {
-      const normal = normalAt(p.positions, p.indices, i);
+      const normal = faceNormal(at, p.indices, i);
       for (let j = i; j < i + 3; j++) {
         const k = 3 * p.indices[j];
         indices.push(vertex(p.positions[k], p.positions[k + 1], p.positions[k + 2], ...normal));
@@ -372,4 +374,4 @@ function generate(scene, level = 0) {
   return { name: scene.name, materials, parts, triangles, bounds, hasLod };
 }
 
-module.exports = { generate };
+module.exports = { generate, faceNormal };

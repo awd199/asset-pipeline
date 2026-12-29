@@ -1,6 +1,7 @@
 'use strict';
 
 const { MAX_PARTS, MAX_TRIANGLES } = require('./limits.js');
+const { faceNormal } = require('./geometry.js');
 
 const FLOAT = 5126,
   UBYTE = 5121,
@@ -92,7 +93,24 @@ function pack(doc, chunks) {
   return file;
 }
 
-function exportGLB(model) {
+// Compare geometric normals, not shading normals. A fixed area threshold
+// would discard small triangles that are still representable at their pivot.
+function checkFaces({ name, positions, indices }, packed, level) {
+  const original = i => positions[i];
+  const stored = i => packed.getFloat32(4 * i, true);
+  for (let i = 0; i < indices.length; i += 3) {
+    const [x, y, z] = faceNormal(original, indices, i);
+    const [u, v, w] = faceNormal(stored, indices, i);
+    if (x * u + y * v + z * w > 0) continue;
+    const where = 'LOD ' + level + ', part "' + name + '", triangle ' + (i / 3 + 1);
+    if (!x && !y && !z) throw new TypeError('GLB: ' + where + ' is degenerate before export.');
+    const issue = !u && !v && !w ? ' collapses' : ' changes orientation';
+    throw new TypeError('GLB: ' + where + issue +
+      ' in float32. Split the part, increase small details or reduce subdivisions.');
+  }
+}
+
+function exportGLB(model, level = 0) {
   check(model && typeof model.name === 'string' && model.name.trim(), 'Missing model name.');
   const { parts, materials } = model;
   check(
@@ -210,6 +228,7 @@ function exportGLB(model) {
       }
       cb.setUint8(pixel + 3, 255);
     }
+    checkFaces(part, pb, level);
     const attributes = {
       POSITION: addAccessor(pb, VERTICES, FLOAT, 'VEC3', n, { min, max }),
       NORMAL: addAccessor(nb, VERTICES, FLOAT, 'VEC3', n),

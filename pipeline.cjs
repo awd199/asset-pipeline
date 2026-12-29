@@ -25,7 +25,7 @@ function readSource(file) {
 
 function writeMesh(directory, mesh, level) {
   const file = level === 0 ? 'model.glb' : 'model-low.glb';
-  fs.writeFileSync(path.join(directory, file), exportGLB(mesh), { flag: 'wx' });
+  fs.writeFileSync(path.join(directory, file), exportGLB(mesh, level), { flag: 'wx' });
   const { min, max } = mesh.bounds;
   return {
     level,
@@ -41,7 +41,7 @@ function run(args) {
     console.log(usage);
     console.log('  <input>   JSON project, OFF mesh or SCAD model (requires OpenSCAD for SCAD).');
     console.log('  <output>  New directory for model.glb, optional model-low.glb, project.json and manifest.json.');
-    console.log('  --png     Render preview.png at 900 × 900 pixels on Windows x64.');
+    console.log('  --png     Render preview.png at 900 × 900 pixels using the native renderer.');
     return;
   }
   const [input, output, option] = args;

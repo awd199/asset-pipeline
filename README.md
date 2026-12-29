@@ -42,14 +42,16 @@ Use meters, with Y up and +Z forward. Primitive `size` gives the full dimensions
 | `box` | Width, height and depth |
 | `cylinder`, `cone` | Base diameters X and Z, height Y. The cone points up. |
 | `sphere` | Diameters along all three axes. Unequal values produce an ellipsoid. |
-| `torus` | Outer diameters X and Z, tube diameter Y. Both outer diameters must exceed twice Y. |
+| `torus` | Outer diameters X and Z, tube diameter Y. Both outer diameters must exceed twice Y by at least 0.0000001 m. |
 | `mesh` | Supply flat XYZ triples in `positions` and zero-based triangle triples in `indices`. Omit `size`, `segments` and `bevel`. |
 
 - `rotation` applies degrees around fixed axes X → Y → Z (±3,600° per axis). Then `position` translates the part (±1,000 per axis). Both default to `[0, 0, 0]`.
 - `segments` controls subdivisions. Use an integer from 3 to 128. The default is 3 for boxes and 32 for other primitives. Elliptical rings round up to a multiple of four.
-- `bevel` rounds box and cylinder edges. It defaults to 0 and must stay below half the smallest dimension.
+- `bevel` rounds box and cylinder edges. Use 0 (default) to disable it. Leave at least 0.0000001 m between a positive bevel and either limit, zero or half the smallest dimension.
 
 Each input is limited to 16 MiB, 1–256 parts, 1–64 materials and 80,000 triangles per detail level. Each mesh accepts 3–240,000 vertices with coordinates in ±1,000.
+
+GLB stores positions as 32-bit floats relative to each part's center. If an edge disappears or a triangle changes orientation at that precision, the export stops and reports the level, part and triangle number. Split small details into separate parts, increase their size or reduce subdivisions. Failed exports leave the destination available for the next run.
 
 ## OpenSCAD and OFF
 
@@ -64,6 +66,8 @@ ASCII OFF import maps `[x, y, z]` to `[x, z, -y]` without rescaling. Coordinates
 
 The file name supplies the project name. RGB and RGBA face colors (0–1 or integer 0–255) are ignored. COFF vertex colors are unsupported.
 
+If a translated solid produces a degenerate OFF face, export it near the origin. Some OpenSCAD versions round nearby points to the same coordinate. You can apply the translation with `position` in the resulting `project.json`.
+
 ## Output
 
 | File | Contents |
@@ -75,33 +79,46 @@ The file name supplies the project name. RGB and RGBA face colors (0–1 or inte
 | `source.off` | Original OFF mesh or the mesh exported by OpenSCAD. |
 | `preview.png` | Optional 900 × 900 preview of the detailed model. |
 
-The PNG preview uses the same vertex colors (`COLOR_0`) as the detailed GLB for surface wear. Enable vertex colors in your viewer. Lighting and tone mapping can differ between viewers.
+The PNG preview uses the same vertex colors (`COLOR_0`) as the detailed GLB for surface wear. Enable vertex colors in your viewer. Both the preview camera and GLB show front faces only. Wind mesh triangles counterclockwise as seen from the outside. Lighting and tone mapping can differ between viewers.
 
-## Windows preview renderer
+## PNG previews
 
-The Windows x64 ZIP includes `bin/preview.exe`. Extract it, open a terminal in the folder containing `pipeline.cmd` and run this with Node.js 20 or later.
+The optional C++20 renderer traces the detailed model. Node passes indexed vertices, normals, colors and materials to the renderer in a temporary binary file. Both processes run on the same machine. The GLB export works without a compiler.
 
-```powershell
-.\pipeline.cmd examples/radio.json out/radio --png
-```
+If you have a Windows x64 package from [Releases](https://github.com/awd199/asset-pipeline/releases), extract it and run the following command from its root with Node.js 20 or later. The package includes `bin/preview.exe`. For a Git clone or GitHub source archive, [build the renderer](#build-from-source) first.
 
-### Building from source
-
-PNG previews require MinGW-w64 x64 with C++20, OpenMP and zlib. Build the renderer with Windows PowerShell 5.1 or PowerShell 7.
-
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\build.ps1
+```sh
 node pipeline.cjs examples/radio.json out/radio --png
 ```
 
-Windows blocks scripts from a ZIP downloaded in a browser. After reviewing them, run `Unblock-File .\build.ps1, .\renderer\build-renderer.ps1` in PowerShell before building. A Git clone needs no unblocking.
+### Build from source
 
-With PowerShell 7, use `pwsh -NoProfile -File .\build.ps1`. Use `-Bin` to override `C:\msys64\mingw64\bin`.
+Install CMake 3.22 or newer, Ninja, a C++20 compiler and zlib development files. Put the tools on your PATH.
 
-Run `npm.cmd run build:win` or add `-Package` to the build command to create a Windows ZIP in `dist/`. The packager reads licenses from the adjacent `share/licenses` directory unless you specify `-Licenses`.
+- **Windows x64** — Use MSYS2 UCRT64 or MINGW64 with GCC, OpenMP and static zlib. Put the matching `bin` directory first on PATH. To select GCC explicitly, set `CXX=g++` before configuring an empty build directory.
+- **Linux** — Use GCC or Clang with the zlib development package.
+- **macOS** — Use Xcode Command Line Tools and install CMake and Ninja. The build can run without OpenMP.
+
+```sh
+npm run build
+npm run test:preview
+```
+
+The build runs the core tests and writes the native executable to `bin/`. The preview tests render the radio and check face visibility and rotated solids. Rebuild the renderer when upgrading from 0.1.x. The two versions use different temporary mesh formats.
+
+### Package for Windows
+
+Install 7-Zip and run `npm run package` on Windows. The build extracts the ZIP and renders an example without the MinGW toolchain on PATH before saving the package in `dist/`. The packager reads runtime notices from the compiler's `share/licenses` directory. To override it, configure with `cmake -S . -B build -G Ninja -DLICENSE_DIR=/path/to/licenses` before packaging.
 
 ## Tests (source checkout)
 
 Run `npm test` for the core tests or `npm run test:scad` for the OpenSCAD integration test. For optional validation with the Khronos glTF Validator, run `npm ci --ignore-scripts` and then `npm run test:glb`.
+
+To run the same checks as CI from a POSIX shell or Git Bash, use the following commands. The script includes OpenSCAD when it is on PATH or `OPENSCAD` is set. On Windows, pass `--package` to test the ZIP as well.
+
+```sh
+npm ci --ignore-scripts
+sh scripts/check.sh
+```
 
 [MIT License](LICENSE)

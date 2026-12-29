@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
-#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -75,59 +73,58 @@ struct Triangle {
     }
 };
 
-// Reads the whitespace-separated MESH2 format written by src/render.js.
+// Private handoff from src/render.js. Both processes use native byte order.
 class MeshReader {
     std::ifstream stream;
-    std::string field;
 
-    std::string_view token() {
-        stream.width(95);
-        if (!(stream >> field)) throw std::runtime_error("Incomplete mesh");
-        int next = stream.peek();
-        if (next != std::char_traits<char>::eof() && !std::isspace(next))
-            throw std::runtime_error("Field too long");
-        return field;
+    template<class T>
+    void read(T* data, std::size_t count) {
+        if (!stream.read(reinterpret_cast<char*>(data), sizeof(T) * count))
+            throw std::runtime_error("Incomplete mesh");
     }
 
-    float linearChannel() {
-        float x = factor();
+    static float linearChannel(Byte value) {
+        float x = value / 255.0f;
         return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
     }
 
 public:
     explicit MeshReader(const fs::path& path) : stream(path, std::ios::binary) {
         if (!stream) throw std::runtime_error("Cannot read mesh");
-        if (token() != "MESH2") throw std::runtime_error("Unknown mesh format");
+        char magic[5];
+        read(magic, 5);
+        if (std::string_view(magic, 5) != "MESH3") throw std::runtime_error("Unknown mesh format");
+    }
+
+    int count(int maximum) {
+        std::uint32_t value;
+        read(&value, 1);
+        if (value == 0 || value > static_cast<std::uint32_t>(maximum))
+            throw std::runtime_error("Invalid mesh size");
+        return static_cast<int>(value);
+    }
+
+    Material material() {
+        Byte rgb[3];
+        float factors[2];
+        read(rgb, 3);
+        read(factors, 2);
+        for (float v : factors)
+            if (!(v >= 0 && v <= 1)) throw std::runtime_error("Invalid material factor");
+        return {{linearChannel(rgb[0]), linearChannel(rgb[1]), linearChannel(rgb[2])},
+                factors[0], factors[1]};
     }
 
     template<class T>
-    T number(T minimum, T maximum) {
-        auto s = token();
-        T value{};
-        const char* end = s.data() + s.size();
-        auto result = std::from_chars(s.data(), end, value);
-        if (result.ec != std::errc{} || result.ptr != end || !std::isfinite(value) ||
-            value < minimum || value > maximum) {
-            throw std::runtime_error("Invalid or out-of-range number in mesh");
-        }
-        return value;
-    }
-
-    float factor() { return static_cast<float>(number(0.0, 1.0)); }
-
-    Material material() {
-        return {{linearChannel(), linearChannel(), linearChannel()}, factor(), factor()};
-    }
-
-    Vec3 normal() {
-        Vec3 n{number(-1.01f, 1.01f), number(-1.01f, 1.01f), number(-1.01f, 1.01f)};
-        if (std::abs(length(n) - 1) > 0.01f) throw std::runtime_error("Expected unit normal");
-        return normalize(n);
+    std::vector<T> array(int size) {
+        std::vector<T> values(size);
+        read(values.data(), values.size());
+        return values;
     }
 
     void finish() {
-        stream >> std::ws;
-        if (stream.bad() || !stream.eof()) throw std::runtime_error("Trailing data in mesh");
+        if (stream.peek() != std::char_traits<char>::eof() || stream.bad())
+            throw std::runtime_error("Trailing data in mesh");
     }
 };
 
@@ -152,6 +149,8 @@ struct Hit {
     int triangle = -1;
     Vec3 weights{};
 };
+
+enum class Ray { Camera, Occlusion };
 
 // Triangles centered on the origin, scaled to a unit cube and indexed by a median-split BVH.
 class Scene {
@@ -197,7 +196,7 @@ public:
 
     explicit Scene(const fs::path& path) {
         MeshReader reader(path);
-        int count = reader.number(1, maxTriangles);
+        int count = reader.count(maxTriangles);
         triangles.resize(count);
 
         // Center in double precision before scaling to render space.
@@ -205,19 +204,36 @@ public:
         std::vector<std::array<Point, 3>> points(count);
         constexpr double limit = 1e12;
         Point lower{limit, limit, limit}, upper{-limit, -limit, -limit};
-        for (int i = 0; i < count; ++i) {
-            Triangle& triangle = triangles[i];
-            triangle.material = reader.material();
-            for (int j = 0; j < 3; ++j) {
+        for (int first = 0; first < count;) {
+            int vertices = reader.count(3 * maxTriangles);
+            int faces = reader.count(count - first);
+            if (vertices > 3 * faces) throw std::runtime_error("Too many vertices in mesh part");
+            Material material = reader.material();
+            auto positions = reader.array<double>(3 * vertices);
+            auto normals = reader.array<float>(3 * vertices);
+            auto colors = reader.array<Byte>(3 * vertices);
+            auto indices = reader.array<std::uint32_t>(3 * faces);
+            for (int k = 0; k < 3 * faces; ++k) {
+                if (indices[k] >= static_cast<std::uint32_t>(vertices))
+                    throw std::runtime_error("Invalid mesh index");
+                int offset = 3 * static_cast<int>(indices[k]);
+                int i = first + k / 3, j = k % 3;
+                Triangle& triangle = triangles[i];
+                triangle.material = material;
                 for (int axis = 0; axis < 3; ++axis) {
-                    double value = reader.number(-limit, limit);
+                    double value = positions[offset + axis];
+                    if (!std::isfinite(value) || std::abs(value) > limit)
+                        throw std::runtime_error("Invalid vertex position");
                     points[i][j][axis] = value;
                     lower[axis] = std::min(lower[axis], value);
                     upper[axis] = std::max(upper[axis], value);
                 }
-                triangle.normals[j] = reader.normal();
-                triangle.colorFactors[j] = reader.factor();
+                Vec3 n{normals[offset], normals[offset + 1], normals[offset + 2]};
+                if (!(std::abs(length(n) - 1) <= 0.01f)) throw std::runtime_error("Expected unit normal");
+                triangle.normals[j] = normalize(n);
+                triangle.colorFactors[j] = colors[offset] / 255.0f;
             }
+            first += faces;
         }
         reader.finish();
 
@@ -242,8 +258,8 @@ public:
         buildTree(0, static_cast<int>(order.size()));
     }
 
-    // Return the closest hit, or the first one found when only occlusion matters.
-    template<bool anyHit = false>
+    // Primary rays follow glTF's single-sided materials. Both sides cast shadows.
+    template<Ray kind>
     Hit ray(Vec3 origin, Vec3 direction, float maxDistance = 100) const {
         Vec3 inverse{1.0f / (direction.x + 1e-21f),
                      1.0f / (direction.y + 1e-21f),
@@ -265,7 +281,7 @@ public:
                 const Triangle& triangle = triangles[order[i]];
                 Vec3 p = cross(direction, triangle.edge2);
                 float det = dot(triangle.edge1, p);
-                if (std::abs(det) < 1e-11f) continue;
+                if ((kind == Ray::Camera ? det : std::abs(det)) < 1e-11f) continue;
                 Vec3 offset = origin - triangle.points[0];
                 float u = dot(offset, p) / det;
                 if (u < 0 || u > 1) continue;
@@ -275,7 +291,7 @@ public:
                 float distance = dot(triangle.edge2, q) / det;
                 if (distance > 0.00003f && distance < hit.distance) {
                     hit = {distance, order[i], {1 - u - v, u, v}};
-                    if (anyHit) return hit;
+                    if constexpr (kind == Ray::Occlusion) return hit;
                 }
             }
         }
