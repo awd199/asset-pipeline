@@ -1,18 +1,42 @@
 # Asset Pipeline
 
-Convert JSON projects, OFF meshes and OpenSCAD solids to static GLB models and render PNG previews with one C++20 executable.
+Asset Pipeline 0.3.0 converts JSON projects, OFF meshes and OpenSCAD solids into static glTF 2.0 models (`.glb`). A single C++20 executable exports the model and can render a PNG preview from the same mesh in memory.
 
 ![PNG preview of the radio example](docs/radio.png)
 
 ## Quick start
 
-Extract the Windows x64 package or [build from source](#build-from-source). Run from the project root. The executable works without Node.js.
+### Windows x64 download
 
-```sh
-bin/asset-pipeline examples/stool.json out/stool
+1. Sign in to GitHub and open the latest successful push to `main` in [GitHub Actions](https://github.com/awd199/asset-pipeline/actions/workflows/ci.yml).
+2. Under **Artifacts**, download `asset-pipeline-windows-x64`. Unzip the download, then extract the versioned ZIP inside it.
+3. Open a terminal in the folder containing `pipeline.cmd` and `examples`.
+
+On Linux or macOS, or if the Windows download has expired, [build from source](#build-from-source) and run the commands from the repository root.
+
+### Render the radio
+
+Choose a **new output directory** for each export. The CLI creates missing parent directories and refuses to overwrite an existing destination, even an empty one.
+
+On Windows, render the [radio](examples/radio.json) shown above with the included launcher.
+
+```cmd
+.\pipeline.cmd examples\radio.json out\radio --png
 ```
 
-On Windows you can also run `pipeline.cmd examples/stool.json out/stool`. Open `out/stool/model.glb` in a glTF viewer. Edit [stool.json](examples/stool.json) and choose a new output directory for each variation.
+On Linux or macOS, run the equivalent command from the source tree.
+
+```sh
+bin/asset-pipeline examples/radio.json out/radio --png
+```
+
+Open `out/radio/preview.png` to inspect the render or load `out/radio/model.glb` in a glTF viewer. The radio has **23,036 triangles** in `model.glb` and **8,540** in `model-low.glb`. See `manifest.json` for the dimensions and vertex counts. Omit `--png` to skip the render.
+
+To try a blue case, change the `Caramel` color in `out/radio/project.json` from `#d56728` to `#3066a8`. Run the same command with `out/radio/project.json` as the input and `out/radio-blue` as the output. The original example stays unchanged.
+
+### Upgrading from 0.2.0
+
+Replace `node pipeline.cjs` in your scripts with `bin/asset-pipeline` (`bin\asset-pipeline.exe` on Windows). Keep the input path, output path and optional `--png` flag in the same order. JSON projects still use `"version": 1`. Only the [optional Khronos validation step](#tests-and-packaging) needs Node.js.
 
 ## JSON format
 
@@ -81,14 +105,6 @@ If a translated solid produces a degenerate OFF face, export it near the origin.
 
 The PNG preview uses the same vertex colors (`COLOR_0`) as the detailed GLB for surface wear. Enable vertex colors in your viewer. Both the preview camera and GLB show front faces only. Wind mesh triangles counterclockwise as seen from the outside. Lighting and tone mapping can differ between viewers.
 
-## PNG previews
-
-Add `--png` to trace the detailed mesh directly in memory. The command creates the GLB and a 900 × 900 image in the same new directory.
-
-```sh
-bin/asset-pipeline examples/radio.json out/radio --png
-```
-
 ## Build from source
 
 Install CMake 3.22 or newer, Ninja, C and C++20 compilers and the zlib development files.
@@ -96,6 +112,8 @@ Install CMake 3.22 or newer, Ninja, C and C++20 compilers and the zlib developme
 - **Windows x64** — From MSYS2 UCRT64, install `pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,libgomp,zlib,cmake,ninja}`. Use that shell or put its `ucrt64/bin` first on PATH in Git Bash.
 - **Linux** — On Ubuntu, install `build-essential cmake ninja-build zlib1g-dev`.
 - **macOS** — Use Xcode Command Line Tools, CMake and Ninja. OpenMP is optional outside Windows.
+
+Clone the repository or extract the [source ZIP](https://github.com/awd199/asset-pipeline/archive/refs/heads/main.zip). From the directory containing `CMakeLists.txt`, run the build and tests.
 
 ```sh
 sh scripts/check.sh
