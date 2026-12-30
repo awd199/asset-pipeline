@@ -1,18 +1,11 @@
 {
   "name": "asset-pipeline",
-  "version": "0.2.0",
   "type": "commonjs",
   "license": "MIT",
-  "description": "Build static GLB models from JSON, OFF or OpenSCAD.",
+  "description": "Optional Khronos validation for the native Asset Pipeline CLI.",
   "private": true,
   "scripts": {
-    "test": "node --test tests/geometry.test.cjs tests/off.test.cjs tests/glb.test.cjs tests/cli.test.cjs",
-    "test:scad": "node tests/openscad.cjs",
-    "test:glb": "node tests/khronos.cjs",
-    "build": "npm test && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build",
-    "test:preview": "cmake -P tests/preview.cmake",
-    "package": "npm run build && npm run test:preview && cmake --build build --target package-win",
-    "build:win": "npm run package"
+    "test:glb": "node tests/khronos.cjs"
   },
   "devDependencies": {
     "gltf-validator": "2.0.0-dev.3.10"

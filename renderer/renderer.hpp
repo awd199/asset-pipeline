@@ -1,5 +1,6 @@
 #pragma once
 
+#include "asset.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -16,7 +17,6 @@ namespace preview {
 
 namespace fs = std::filesystem;
 using Byte = std::uint8_t;
-constexpr int maxTriangles = 80'000;
 
 struct Vec3 {
     float x = 0, y = 0, z = 0;
@@ -73,60 +73,10 @@ struct Triangle {
     }
 };
 
-// Private handoff from src/render.js. Both processes use native byte order.
-class MeshReader {
-    std::ifstream stream;
-
-    template<class T>
-    void read(T* data, std::size_t count) {
-        if (!stream.read(reinterpret_cast<char*>(data), sizeof(T) * count))
-            throw std::runtime_error("Incomplete mesh");
-    }
-
-    static float linearChannel(Byte value) {
-        float x = value / 255.0f;
-        return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
-    }
-
-public:
-    explicit MeshReader(const fs::path& path) : stream(path, std::ios::binary) {
-        if (!stream) throw std::runtime_error("Cannot read mesh");
-        char magic[5];
-        read(magic, 5);
-        if (std::string_view(magic, 5) != "MESH3") throw std::runtime_error("Unknown mesh format");
-    }
-
-    int count(int maximum) {
-        std::uint32_t value;
-        read(&value, 1);
-        if (value == 0 || value > static_cast<std::uint32_t>(maximum))
-            throw std::runtime_error("Invalid mesh size");
-        return static_cast<int>(value);
-    }
-
-    Material material() {
-        Byte rgb[3];
-        float factors[2];
-        read(rgb, 3);
-        read(factors, 2);
-        for (float v : factors)
-            if (!(v >= 0 && v <= 1)) throw std::runtime_error("Invalid material factor");
-        return {{linearChannel(rgb[0]), linearChannel(rgb[1]), linearChannel(rgb[2])},
-                factors[0], factors[1]};
-    }
-
-    template<class T>
-    std::vector<T> array(int size) {
-        std::vector<T> values(size);
-        read(values.data(), values.size());
-        return values;
-    }
-
-    void finish() {
-        if (stream.peek() != std::char_traits<char>::eof() || stream.bad())
-            throw std::runtime_error("Trailing data in mesh");
-    }
-};
+inline float linearChannel(Byte value) {
+    float x = value / 255.0f;
+    return x <= 0.04045f ? x / 12.92f : std::pow((x + 0.055f) / 1.055f, 2.4f);
+}
 
 struct Node {
     Vec3 lower = splat(1e8f), upper = splat(-1e8f);
@@ -194,65 +144,40 @@ public:
     std::vector<Triangle> triangles;
     Vec3 dimensions;
 
-    explicit Scene(const fs::path& path) {
-        MeshReader reader(path);
-        int count = reader.count(maxTriangles);
-        triangles.resize(count);
-
-        // Center in double precision before scaling to render space.
-        using Point = std::array<double, 3>;
-        std::vector<std::array<Point, 3>> points(count);
-        constexpr double limit = 1e12;
-        Point lower{limit, limit, limit}, upper{-limit, -limit, -limit};
-        for (int first = 0; first < count;) {
-            int vertices = reader.count(3 * maxTriangles);
-            int faces = reader.count(count - first);
-            if (vertices > 3 * faces) throw std::runtime_error("Too many vertices in mesh part");
-            Material material = reader.material();
-            auto positions = reader.array<double>(3 * vertices);
-            auto normals = reader.array<float>(3 * vertices);
-            auto colors = reader.array<Byte>(3 * vertices);
-            auto indices = reader.array<std::uint32_t>(3 * faces);
-            for (int k = 0; k < 3 * faces; ++k) {
-                if (indices[k] >= static_cast<std::uint32_t>(vertices))
-                    throw std::runtime_error("Invalid mesh index");
-                int offset = 3 * static_cast<int>(indices[k]);
-                int i = first + k / 3, j = k % 3;
-                Triangle& triangle = triangles[i];
-                triangle.material = material;
-                for (int axis = 0; axis < 3; ++axis) {
-                    double value = positions[offset + axis];
-                    if (!std::isfinite(value) || std::abs(value) > limit)
-                        throw std::runtime_error("Invalid vertex position");
-                    points[i][j][axis] = value;
-                    lower[axis] = std::min(lower[axis], value);
-                    upper[axis] = std::max(upper[axis], value);
-                }
-                Vec3 n{normals[offset], normals[offset + 1], normals[offset + 2]};
-                if (!(std::abs(length(n) - 1) <= 0.01f)) throw std::runtime_error("Expected unit normal");
-                triangle.normals[j] = normalize(n);
-                triangle.colorFactors[j] = colors[offset] / 255.0f;
-            }
-            first += faces;
-        }
-        reader.finish();
-
-        double side = std::max({upper[0] - lower[0], upper[1] - lower[1], upper[2] - lower[2]});
-        if (side <= 0) throw std::runtime_error("Mesh has zero extent");
-        auto toRenderSpace = [&](const Point& p) {
+    explicit Scene(const asset::Model& model) {
+        // Center before rounding to render-space floats, as in the original preview.
+        const auto& [lower, upper] = model.bounds;
+        const double side = std::max({upper[0] - lower[0], upper[1] - lower[1], upper[2] - lower[2]});
+        if (!(side > 0)) throw std::runtime_error("Mesh has zero extent");
+        auto toRenderSpace = [&](const asset::Vec& p) {
             auto coord = [&](int k) {
                 return float((p[k] - lower[k]) / side - 0.5 * ((upper[k] - lower[k]) / side));
             };
             return Vec3{coord(0), coord(1), coord(2)};
         };
         dimensions = toRenderSpace(upper) * 2;
-        for (int i = 0; i < count; ++i) {
-            Triangle& triangle = triangles[i];
-            auto& vertices = triangle.points;
-            for (int j = 0; j < 3; ++j) vertices[j] = toRenderSpace(points[i][j]);
-            triangle.edge1 = vertices[1] - vertices[0];
-            triangle.edge2 = vertices[2] - vertices[0];
-            if (length(cross(triangle.edge1, triangle.edge2)) > 1e-11f) order.push_back(i);
+        triangles.reserve(model.triangles);
+        for (const auto& part : model.parts) {
+            const auto& m = model.materials.at(part.material);
+            auto rgb = asset::parseColor(m.color);
+            Material material{{linearChannel(rgb[0]), linearChannel(rgb[1]), linearChannel(rgb[2])},
+                              float(m.metallic), float(m.roughness)};
+            for (std::size_t i = 0; i < part.indices.size(); i += 3) {
+                auto& t = triangles.emplace_back();
+                t.material = material;
+                for (int j = 0; j < 3; ++j) {
+                    auto index = part.indices.at(i + j);
+                    const auto& p = part.positions.at(index);
+                    const auto& n = part.normals.at(index);
+                    t.points[j] = toRenderSpace(p);
+                    t.normals[j] = normalize({float(n[0]), float(n[1]), float(n[2])});
+                    t.colorFactors[j] = asset::vertexShade(p, m.wear) / 255.0f;
+                }
+                t.edge1 = t.points[1] - t.points[0];
+                t.edge2 = t.points[2] - t.points[0];
+                if (length(cross(t.edge1, t.edge2)) > 1e-11f)
+                    order.push_back(static_cast<int>(triangles.size()) - 1);
+            }
         }
         if (order.empty()) throw std::runtime_error("Mesh has no valid triangles");
         buildTree(0, static_cast<int>(order.size()));

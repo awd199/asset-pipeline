@@ -1,22 +1,22 @@
 # Asset Pipeline
 
-Convert JSON projects, OFF meshes and OpenSCAD solids to static GLB models.
+Convert JSON projects, OFF meshes and OpenSCAD solids to static GLB models and render PNG previews with one C++20 executable.
 
 ![PNG preview of the radio example](docs/radio.png)
 
 ## Quick start
 
-Run from the project root with Node.js 20 or later. JSON and OFF conversion require no npm dependencies.
+Extract the Windows x64 package or [build from source](#build-from-source). Run from the project root. The executable works without Node.js.
 
 ```sh
-node pipeline.cjs examples/stool.json out/stool
+bin/asset-pipeline examples/stool.json out/stool
 ```
 
-Open `out/stool/model.glb` in a glTF viewer. Edit [stool.json](examples/stool.json) and choose a new output directory for each variation.
+On Windows you can also run `pipeline.cmd examples/stool.json out/stool`. Open `out/stool/model.glb` in a glTF viewer. Edit [stool.json](examples/stool.json) and choose a new output directory for each variation.
 
 ## JSON format
 
-Save this as `base.json` and run `node pipeline.cjs base.json out/base` to build a rounded metal base.
+Save this as `base.json` and run `bin/asset-pipeline base.json out/base` to build a rounded metal base.
 
 ```json
 {
@@ -55,11 +55,11 @@ GLB stores positions as 32-bit floats relative to each part's center. If an edge
 
 ## OpenSCAD and OFF
 
-For `.scad` input, install OpenSCAD and add it to your PATH or set `OPENSCAD` to its executable path. Only run trusted files. OpenSCAD can read local files.
+For `.scad` input, install OpenSCAD and add it to your PATH or set `OPENSCAD` to its executable path. On Windows, the CLI looks for `openscad.com` first, then `openscad.exe`. Set the variable to the path alone, without literal quotes or arguments. Only run trusted files. OpenSCAD can read local files.
 
 ```sh
-node pipeline.cjs examples/star.scad out/star
-node pipeline.cjs out/star/source.off out/plate
+bin/asset-pipeline examples/star.scad out/star
+bin/asset-pipeline out/star/source.off out/plate
 ```
 
 ASCII OFF import maps `[x, y, z]` to `[x, z, -y]` without rescaling. Coordinates must stay within ±1,000. For designs in millimeters, apply `scale(0.001)` in OpenSCAD to convert to meters. Use triangles or strictly convex planar faces.
@@ -83,42 +83,41 @@ The PNG preview uses the same vertex colors (`COLOR_0`) as the detailed GLB for 
 
 ## PNG previews
 
-The optional C++20 renderer traces the detailed model. Node passes indexed vertices, normals, colors and materials to the renderer in a temporary binary file. Both processes run on the same machine. The GLB export works without a compiler.
-
-If you have a Windows x64 package from [Releases](https://github.com/awd199/asset-pipeline/releases), extract it and run the following command from its root with Node.js 20 or later. The package includes `bin/preview.exe`. For a Git clone or GitHub source archive, [build the renderer](#build-from-source) first.
+Add `--png` to trace the detailed mesh directly in memory. The command creates the GLB and a 900 × 900 image in the same new directory.
 
 ```sh
-node pipeline.cjs examples/radio.json out/radio --png
+bin/asset-pipeline examples/radio.json out/radio --png
 ```
 
-### Build from source
+## Build from source
 
-Install CMake 3.22 or newer, Ninja, a C++20 compiler and zlib development files. Put the tools on your PATH.
+Install CMake 3.22 or newer, Ninja, C and C++20 compilers and the zlib development files.
 
-- **Windows x64** — Use MSYS2 UCRT64 or MINGW64 with GCC, OpenMP and static zlib. Put the matching `bin` directory first on PATH. To select GCC explicitly, set `CXX=g++` before configuring an empty build directory.
-- **Linux** — Use GCC or Clang with the zlib development package.
-- **macOS** — Use Xcode Command Line Tools and install CMake and Ninja. The build can run without OpenMP.
-
-```sh
-npm run build
-npm run test:preview
-```
-
-The build runs the core tests and writes the native executable to `bin/`. The preview tests render the radio and check face visibility and rotated solids. Rebuild the renderer when upgrading from 0.1.x. The two versions use different temporary mesh formats.
-
-### Package for Windows
-
-Install 7-Zip and run `npm run package` on Windows. The build extracts the ZIP and renders an example without the MinGW toolchain on PATH before saving the package in `dist/`. The packager reads runtime notices from the compiler's `share/licenses` directory. To override it, configure with `cmake -S . -B build -G Ninja -DLICENSE_DIR=/path/to/licenses` before packaging.
-
-## Tests (source checkout)
-
-Run `npm test` for the core tests or `npm run test:scad` for the OpenSCAD integration test. For optional validation with the Khronos glTF Validator, run `npm ci --ignore-scripts` and then `npm run test:glb`.
-
-To run the same checks as CI from a POSIX shell or Git Bash, use the following commands. The script includes OpenSCAD when it is on PATH or `OPENSCAD` is set. On Windows, pass `--package` to test the ZIP as well.
+- **Windows x64** — From MSYS2 UCRT64, install `pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,libgomp,zlib,cmake,ninja}`. Use that shell or put its `ucrt64/bin` first on PATH in Git Bash.
+- **Linux** — On Ubuntu, install `build-essential cmake ninja-build zlib1g-dev`.
+- **macOS** — Use Xcode Command Line Tools, CMake and Ninja. OpenMP is optional outside Windows.
 
 ```sh
-npm ci --ignore-scripts
 sh scripts/check.sh
 ```
+
+This builds `bin/asset-pipeline` (`.exe` on Windows) and runs CTest. The first configure downloads [nlohmann/json](https://github.com/nlohmann/json) and [utf8proc](https://github.com/JuliaStrings/utf8proc) with pinned SHA-256 hashes. The second library keeps Unicode name validation and NFC comparison consistent across platforms. For offline builds, specify the extracted source directories with `-DFETCHCONTENT_SOURCE_DIR_JSON=...` and `-DFETCHCONTENT_SOURCE_DIR_UTF8PROC=...` at configuration time.
+
+To compile only the CLI, use the following commands.
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+cmake --build build
+```
+
+The `asset_core` CMake target exposes JSON and OFF import, geometry generation and GLB export through `core/asset.hpp`. The CLI handles OpenSCAD and output directories. The renderer receives the detailed model in memory.
+
+## Tests and packaging
+
+CTest checks geometry and winding, validation, GLB precision, example round trips and actual preview pixels. The four JSON examples also check triangle and vertex counts and the index buffers against the 0.2.0 reference. If OpenSCAD is available when configuring, the suite includes conversion of solids, paths with spaces and failed exports.
+
+To run the optional Khronos glTF Validator on all seven example GLBs, install Node.js 20 or later and run `npm ci --ignore-scripts` and `npm run test:glb` after building. This is the only step that uses Node.js.
+
+For a Windows x64 ZIP, install 7-Zip and run `sh scripts/check.sh --package` on Windows. The build extracts the archive and renders a model with only Windows system directories on PATH. It includes the dependency licenses and writes `dist/asset-pipeline-<version>-windows-x64.zip` using the project version from CMake. To override the MSYS2 runtime notices directory, configure with `cmake -S . -B build -G Ninja -DLICENSE_DIR=/path/to/licenses`.
 
 [MIT License](LICENSE)

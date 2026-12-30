@@ -1,6 +1,6 @@
 #include "renderer.hpp"
+#include "cli.hpp"
 
-#include <iostream>
 #include <iterator>
 #include <numbers>
 
@@ -144,18 +144,6 @@ Byte encodeChannel(float value) {
     return Byte(255 * saturate(srgb) + 0.5f);
 }
 
-template<class Char>
-int parseSize(const Char* text) {
-    int size = 0;
-    for (Char c : std::basic_string_view<Char>(text)) {
-        if (c < '0' || c > '9' || size > 2048) throw std::runtime_error("Invalid resolution");
-        size = size * 10 + (c - '0');
-    }
-    if (size < 128 || size > 2048)
-        throw std::runtime_error("Resolution must be between 128 and 2048 pixels");
-    return size;
-}
-
 void render(const Scene& scene, const fs::path& output, int side) {
     Camera camera(scene.dimensions);
     std::vector<Byte> pixels(side * side * 3);
@@ -181,24 +169,6 @@ void render(const Scene& scene, const fs::path& output, int side) {
 
 } // namespace preview
 
-#ifdef _WIN32
-int wmain(int argc, wchar_t** argv)
-#else
-int main(int argc, char** argv)
-#endif
-try {
-    namespace fs = std::filesystem;
-    if (argc != 4) throw std::runtime_error("Usage: preview <input.mesh> <output.png> <size>");
-    int side = preview::parseSize(argv[3]);
-    fs::path input(argv[1]), output(argv[2]);
-    if (!fs::is_regular_file(input)) throw std::runtime_error("Invalid input file");
-    if (fs::exists(output) && (!fs::is_regular_file(output) || fs::equivalent(input, output)))
-        throw std::runtime_error("Invalid output file");
-
-    preview::render(preview::Scene(input), output, side);
-    std::cout << "PNG " << side << "x" << side << '\n';
-    return 0;
-} catch (const std::exception& e) {
-    std::cerr << e.what() << '\n';
-    return 2;
+void asset::renderPreview(const Model& model, const std::filesystem::path& output) {
+    preview::render(preview::Scene(model), output, 900);
 }

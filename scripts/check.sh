@@ -3,14 +3,14 @@ set -eu
 cd "$(dirname "$0")/.."
 
 case "${1:-}" in
-  '') npm run build
-      npm run test:preview ;;
-  --package) npm run package ;;
+  ''|--package) ;;
   *) echo 'Usage: sh scripts/check.sh [--package]' >&2
      exit 2 ;;
 esac
 
-npm run test:glb
-if [ -n "${OPENSCAD:-}" ] || command -v openscad >/dev/null 2>&1; then
-  npm run test:scad
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build
+ctest --test-dir build --output-on-failure
+if [ "${1:-}" = --package ]; then
+  cmake --build build --target package-win
 fi

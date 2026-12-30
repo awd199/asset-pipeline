@@ -1,4 +1,4 @@
 @echo off
 setlocal
-node "%~dp0pipeline.cjs" %*
+"%~dp0bin\asset-pipeline.exe" %*
 exit /b %errorlevel%

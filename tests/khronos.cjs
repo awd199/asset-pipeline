@@ -1,36 +1,35 @@
 'use strict';
-const { validateBytes, version } = require('gltf-validator');
-const { fixtures } = require('./fixtures.cjs');
-const { generate } = require('../src/geometry.js');
-const { exportGLB } = require('../src/glb.js');
+const { validateBytes } = require('gltf-validator');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
-async function validate(name, data) {
-  const r = await validateBytes(data, { maxIssues: 20 });
-  console.log(
-    name,
-    '·',
-    r.issues.numErrors,
-    'errors,',
-    r.issues.numWarnings,
-    'warnings,',
-    r.issues.numInfos,
-    'notes'
-  );
-  if (r.issues.numErrors || r.issues.numWarnings) {
-    console.log(r.issues.messages.slice(0, 3));
+const path = require('node:path');
+const os = require('node:os');
+
+async function validate(file) {
+  const { issues } = await validateBytes(fs.readFileSync(file), { maxIssues: 20 });
+  console.log(file, issues.numErrors, 'errors,', issues.numWarnings, 'warnings');
+  if (issues.numErrors || issues.numWarnings) {
+    console.error(issues.messages);
     process.exitCode = 1;
   }
 }
+
 async function main() {
-  console.log('glTF Validator', version());
-  for (const scene of fixtures()) {
-    const full = generate(scene);
-    await validate(scene.name + ' LOD0', exportGLB(full));
-    if (full.hasLod) await validate(scene.name + ' LOD1', exportGLB(generate(scene, 1), 1));
+  const cli = path.resolve('bin', process.platform === 'win32' ? 'asset-pipeline.exe' : 'asset-pipeline');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'asset-glb-'));
+  try {
+    for (const name of ['stool', 'radio', 'robot', 'star']) {
+      const dir = path.join(tmp, name);
+      execFileSync(cli, [`examples/${name}.json`, dir], { stdio: 'inherit' });
+      await validate(path.join(dir, 'model.glb'));
+      if (name !== 'star') await validate(path.join(dir, 'model-low.glb'));
+    }
+    for (const file of process.argv.slice(2)) await validate(file);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
-  for (const f of process.argv.slice(2)) await validate(f, fs.readFileSync(f));
 }
-main().catch((e) => {
-  console.error(e);
+main().catch(error => {
+  console.error(error);
   process.exitCode = 1;
 });
