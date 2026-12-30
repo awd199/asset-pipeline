@@ -63,6 +63,9 @@ class Reader {
 
     // Classic decimal syntax also works on libc++ without floating-point from_chars.
     double decimal(std::string_view token) {
+        // Some streams accept hexadecimal inputs such as 0xf as a double.
+        if (token.find_first_not_of("0123456789+-.eE") != std::string_view::npos)
+            return std::numeric_limits<double>::quiet_NaN();
         number.clear();
         number.str(std::string(token));
         double value{};

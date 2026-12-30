@@ -100,7 +100,7 @@ void testOFF() {
 
     CHECK(readOFF(replaceOnce(replaceOnce(src, "3 0 1 2", "3 0 1 2 255 0 0"),
                               "3 0 3 1", "3 0 3 1 0 0.5 1 1")) == part);
-    for (auto color : {"0 red 1", "0 0", "256 0 0", "1 0 0 -1", "0 0.5 255"})
+    for (auto color : {"0 red 1", "0 0", "256 0 0", "1 0 0 -1", "0 0.5 255", "0xf 0 0"})
         invalid(quad + " " + color, "face color");
 
     invalid(replaceOnce(quad, "4 1 0", "4 80000 0"), "80000 triangles");
@@ -125,8 +125,8 @@ void testOFF() {
     for (auto face : {"4 0 1 2 3", "3 0 1 4", "3 0 -1 2", "3 0 1 1"})
         invalid(replaceOnce(src, "3 0 1 2", face));
     invalid(replaceOnce(src, "0 1 0", "2 0 0"));
-    for (auto bad : {"NaN 0 0", "1e999 0 0", "0xf 0 0", "1001 0 0", "1e 0 0"})
-        invalid(replaceOnce(src, "1 0 0", bad));
+    for (auto bad : {"NaN 0 0", "1e999 0 0", "0xf 0 0", "-0X1p0 0 0", "1001 0 0", "1e 0 0"})
+        invalid(replaceOnce(src, "1 0 0", bad), "invalid coordinate");
     invalid(src.substr(0, src.size() - 3));
     invalid(src + "console.log(1)");
     invalid(std::string(4097, ' ') + src, "line too long");
